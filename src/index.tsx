@@ -5,181 +5,63 @@ const QRCode = require('qrcode')
 
 const criplib = require('criptool/crypto')
 
-function useLazyState<T> (defaultValue: T): [T, (T) => boolean] {
-  const [value, reactSetter] = React.useState<T>(defaultValue)
-  return [
-    value,
-    function (newValue: T) {
-      if (value != newValue) {
-        reactSetter(newValue)
-        return true
-      }
-      return false
-    }
-  ]
-}
-
-function Mnemonic ({
-  value,
-  onChange
-}: {
-  value: string
-  onChange: (_: string) => void
-}) {
-  const [lengthState, setLengthState] = useLazyState(24)
-  const [validHalfsState, setValidHalfsState] = useLazyState(false)
-  const [valueState, setValueState] = useLazyState('')
-
-  const [generationParametersErrorMessage, valueErrorMessage] = evaluateState()
-
-  function evaluateState (): [string, string] {
-    if (value) {
-      const [valueError, normalizedValue, valueLength, valueValidHalfs] =
-        criplib.normalizeMnemonic(value)
-      if (valueLength) {
-        setLengthState(valueLength)
-      }
-      if (valueError) {
-        setValueState(value)
-        return [getGenerationParametersErrorMessage(), valueError]
-      } else {
-        setValueState(value)
-        return ['', '']
-      }
-    } else {
-      return [getGenerationParametersErrorMessage(), getValueErrorMessage()]
-    }
-  }
-
-  function getGenerationParametersErrorMessage (): string {
-    return criplib.generateMnemonic(lengthState, validHalfsState)[0]
-  }
-
-  function getValueErrorMessage (): string {
-    if (valueState) {
-      const [valueStateError, normalizedValueState] = criplib.normalizeMnemonic(
-        valueState,
-        lengthState,
-        validHalfsState
-      )
-      if (valueStateError) {
-        return 'wrong mnemonic: ' + valueStateError
-      }
-    }
-    return ''
-  }
-
-  function fireChangeIfValid (
-    mnemonic: string,
-    length: number,
-    validHalfsRequired: boolean
-  ) {
-    const [error, normalizedMnemonic, mnemonicLength, mnemonicValidHalfs] =
-      criplib.normalizeMnemonic(mnemonic, length, validHalfsRequired)
-    fireChange(!error ? normalizedMnemonic : '')
-  }
-
-  function onLengthChange (event) {
-    const newLength = parseInt(event.target.value, 10)
-    setLengthState(newLength)
-    fireChangeIfValid(valueState, newLength, validHalfsState)
-  }
-
-  function onValidHalfsChange (event) {
-    const newValidHalfs = event.target.checked
-    setValidHalfsState(newValidHalfs)
-    fireChangeIfValid(valueState, lengthState, newValidHalfs)
-  }
-
-  function onValueChange (event) {
-    const newValue = event.target.value
-    setValueState(newValue)
-    fireChangeIfValid(newValue, lengthState, validHalfsState)
-  }
-
-  function fireChange (newValue: string) {
-    if (!onChange) {
-      return
-    }
-    if (newValue == value) {
-      return
-    }
-    onChange(newValue)
-  }
-
-  function onGenerateClick (_) {
-    if (generationParametersErrorMessage) {
-      fireChange('')
-      setValueState(generationParametersErrorMessage)
-    }
-    const [err, newValue, _length] = criplib.generateMnemonic(
-      lengthState,
-      validHalfsState
-    )
-    if (err) {
-      fireChange('')
-      setValueState(err)
-    } else {
-      fireChange(newValue)
-      setValueState(newValue)
-    }
-  }
-
-  return (
-    <div>
-      <div>
-        <select value={lengthState} onChange={onLengthChange}>
-          {criplib.validMnemonicLengths.map(len => {
-            return (
-              <option key={len} value={len}>
-                {len}
-              </option>
-            )
-          })}
-        </select>
-      </div>
-      <div>
-        <textarea
-          value={valueState}
-          onChange={onValueChange}
-          rows={5}
-          cols={100}
-        />
-        <div>{valueErrorMessage && <p>{valueErrorMessage}</p>}</div>
-        <p>{criplib.normalizeMnemonic(valueState)[1]}</p>
-      </div>
-      <div>
-        <label>
-          <input
-            type='checkbox'
-            checked={validHalfsState}
-            onChange={onValidHalfsChange}
-          ></input>
-          Each of the halfs should be valid seed phrase
-        </label>
-      </div>
-      <div>
-        <button
-          onClick={onGenerateClick}
-          disabled={generationParametersErrorMessage ? true : false}
-        >
-          Generate
-        </button>
-        <div>
-          {generationParametersErrorMessage && (
-            <p>{generationParametersErrorMessage}</p>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
+const Mnemonic = require('criptool/phrase').Mnemonic
 
 class CriptoolApp extends React.Component {
-  state = { phrase: '', publicText: '', publicQR: '' }
+  state = { phrase1: '', phrase2: '', finalPhrase: '', publicText: '', publicQR: '' }
   render () {
-    if (this.state.phrase && !this.state.publicText) {
-      const publicText = criplib.deriveAddresses(this.state.phrase)
+
+    const mnemonic1=React.createRef();
+    const mnemonic2=React.createRef();
+    const mnemonic3=React.createRef();
+
+    return (
+      <div>
+        <h1>Input A</h1>
+        <Mnemonic value={this.state.phrase1} onChange={this.onPhrase1Change} />
+        
+        <h1>Input B</h1>
+        <Mnemonic value={this.state.phrase2} onChange={this.onPhrase2Change} />
+        
+        <h1>XOR result</h1>
+        <Mnemonic value={this.state.finalPhrase} onChange={this.onFinalPhraseChange} />
+        
+        <pre>{this.state.publicText || '<empty>'}</pre>
+        {this.state.publicQR && <img src={this.state.publicQR} />}
+      </div>
+    )
+  }
+
+  onPhrase1Change = (value: string) => {
+    this.setState({ phrase1: value })
+    const finalPhrase = criplib.xorMnemonics(value, this.state.phrase2)
+    this.setState({ finalPhrase: finalPhrase })
+    this.handlePublicText(finalPhrase)
+
+  }
+
+  onPhrase2Change = (value: string) => {
+    this.setState({ phrase2: value })
+    const finalPhrase = criplib.xorMnemonics(this.state.phrase1, value)
+    this.setState({ finalPhrase: finalPhrase })
+    this.handlePublicText(finalPhrase)
+  }
+
+  onFinalPhraseChange = (value: string) => {
+    this.handlePublicText(value);
+  }
+
+  handlePublicText = (finalPhrase: string) => {
+    console.log('final phrase: ' + finalPhrase)
+    if (finalPhrase) {
+      const [valueError, normalizedValue, valueLength] =
+        criplib.normalizeMnemonic(finalPhrase)
+      if(valueError) {
+        this.clearPublicText();
+        return
+      }
+      const publicText = criplib.deriveAddresses(normalizedValue)
+      
       this.setState({ publicText: publicText })
       const that = this
       setInterval(function () {
@@ -194,19 +76,16 @@ class CriptoolApp extends React.Component {
           }
         })
       })
+    } else {
+      this.clearPublicText();
+      return
     }
+  }
 
-    return (
-      <div>
-        <Mnemonic value={this.state.phrase} onChange={this.onSeedChange} />
-        <pre>{this.state.publicText || '<empty>'}</pre>
-        {this.state.publicQR && <img src={this.state.publicQR} />}
-      </div>
-    )
+  clearPublicText = () => {
+    this.setState({ publicText: '', publicQR: '' })
   }
-  onSeedChange = (value: string) => {
-    this.setState({ phrase: value, publicText: '', publicQR: '' })
-  }
+
 }
 
 $(document).ready(function () {

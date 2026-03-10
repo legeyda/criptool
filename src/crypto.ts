@@ -20,27 +20,8 @@ export function isValidMnemonicLength(value: number) {
 }
 
 
-function checkValidHalfs(value: string): string {
-	const words = value.split(' ')
-	const length = words.length
-	if (!isValidMnemonicLength(length / 2)) {
-		return 'mnemonic of length ' + length + ' cannot have valid halfs'
-	}
 
-	const [leftHalfError] = normalizeMnemonic(words.slice(0, length / 2).join(' '), length / 2, false)
-	if (leftHalfError) {
-		return 'left half error: ' + leftHalfError
-	}
-
-	const [rightHalfError] = normalizeMnemonic(words.slice(length / 2).join(' '), length / 2, false)
-	if (rightHalfError) {
-		return 'right half error: ' + rightHalfError
-	}
-
-	return ''
-}
-
-export function normalizeMnemonic(value: string, requiredLength: number = 0, requiredValidHalfs: boolean = false): [string, string, number, boolean] {
+export function normalizeMnemonic(value: string, requiredLength: number = 0): [string, string, number, boolean] {
 	if (requiredLength > 0 && !isValidMnemonicLength(requiredLength)) {
 		return ['invalid required length ' + requiredLength, '', 0, false]
 	}
@@ -73,17 +54,12 @@ export function normalizeMnemonic(value: string, requiredLength: number = 0, req
 		return ['number of words mismatch: required ' + requiredLength + ', found ' + resultLength, '', resultLength, false]
 	}	
 
-	const halfCheckError = checkValidHalfs(resultValue)
-	if (requiredValidHalfs && halfCheckError) {
-		return [halfCheckError, '', resultLength, false]
-	}
-
-	return ['', resultValue, resultValue.split(' ').length, !halfCheckError]
+	return ['', resultValue, resultValue.split(' ').length, true]
 }
 
 
 
-export function generateMnemonic(numWords: number, validHalfsRequired: boolean = false): [string, string] {
+export function generateMnemonic(numWords: number): [string, string] {
 	if (!isValidMnemonicLength(numWords)) {
 		return ['invalid mnemonic length: ' + numWords, '']
 	}
@@ -91,23 +67,7 @@ export function generateMnemonic(numWords: number, validHalfsRequired: boolean =
 		return ['strong randomness is not supported', '']
 	}
 
-	if (!validHalfsRequired) {
-		return ['', bip39.generateMnemonic((numWords * 32) / 3)]
-	}
-
-	if (!isValidMnemonicLength(numWords / 2)) {
-		return ['invalid mnemonic half length: ' + numWords / 2, '']
-	}
-	while (true) {
-		const left = bip39.generateMnemonic((numWords * 32) / 3 / 2)
-		const right = bip39.generateMnemonic((numWords * 32) / 3 / 2)
-		const [valueError, maybeMnemonic, unused] = normalizeMnemonic(
-			left + ' ' + right
-		)
-		if (!valueError) {
-			return ['', maybeMnemonic]
-		}
-	}
+	return ['', bip39.generateMnemonic((numWords * 32) / 3)]
 }
 
 
@@ -152,3 +112,33 @@ function deriveSolanaAddress(seed: Buffer) {
 	).publicKey
 	return trustwallet + ' (trustwallet), ' + solflare + ' (solflare)'
 }
+
+export function xorMnemonics(phrase1: string, phrase2: string): string {
+	const [error1, normalizedPhrase1, length1] = normalizeMnemonic(phrase1)
+	if (error1) {
+		return 'invalid input: invalid left side: ' + error1
+	}
+	
+	
+	const [error2, normalizedPhrase2, length2] = normalizeMnemonic(phrase2)
+	if (error2) {
+		return 'invalid input: invalid right side: ' + error2
+	}
+
+	try {
+		const entropyHex1 = bip39.mnemonicToEntropy(phrase1)
+		const entropyHex2 = bip39.mnemonicToEntropy(phrase2)
+		const buf1 = Buffer.from(entropyHex1, 'hex')
+		const buf2 = Buffer.from(entropyHex2, 'hex')
+		if (buf1.length !== buf2.length) {
+			return 'mnemonics have different lengths'
+		}
+		const out = Buffer.alloc(buf1.length)
+		for (let i = 0; i < buf1.length; i++) {
+			out[i] = buf1[i] ^ buf2[i]
+		}
+		return bip39.entropyToMnemonic(out.toString('hex'))
+	} catch (err) {
+		return 'error: ' + err
+	}
+} 
