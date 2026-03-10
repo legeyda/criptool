@@ -1,11 +1,11 @@
-#!/usr/bin/env sh
-set -eux
+#!/bin/sh
+set -eu
 
 main() {
-	assert_dir
-	for target in "$@"; do
-		"run_$target"
-	done
+	target="$1"
+	shift
+	target=$(printf %s "$target" | tr - _)
+	"run_$target" "$@"
 }
 
 assert_dir() {
@@ -21,6 +21,26 @@ run_clean() {
 
 run_debug() {
 	echo hello from debug
+}
+
+
+
+run_isolated() {
+	podman run --name=criptool-dev-isolated --rm \
+			--publish 8080:8080 --publish 3000:3000 \
+			--volume "$PWD":/app --workdir /app node:20 "$@"
+}
+
+
+run_dev_server() {
+
+	podman run --name=criptool-dev-server --rm --publish 3000:3000 --volume "$PWD":/app --workdir /app node:20 npm run dev
+
+
+}
+
+run_build() {
+	podman run --name=criptool-dev-build --rm --volume "$PWD":/app --workdir /app node:20 npm build
 }
 
 main "$@"
